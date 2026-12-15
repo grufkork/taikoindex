@@ -1,24 +1,423 @@
-use std::{ops::Deref, sync::Arc, thread, time::Duration};
+use std::{collections::HashMap, sync::Arc, thread, time::Duration};
 
-use crate::AppState;
+use serde::{Deserialize, Serialize};
+use tokio::{fs, process::Command};
+
+use crate::{AppState, ChartEntry, ChartList, REPO_TEMP_DIR, print_stdout_stderr, tjaparser::TjaDescriptor, wave::WaveTracker};
+
+
+struct StoreWrapper{
+    store: Store,
+    app_state: Arc<AppState>,
+}
+
+impl StoreWrapper{
+    async fn write(&self){
+        self.store.write("./data/store.json").await;
+        let list = self.store.to_chart_entries();
+        *self.app_state.store.write().await = Arc::new(list);
+    }
+}
 
 pub async fn worker_thread(app: Arc<AppState>){
-    let arc = Arc::clone(&app.store.read().unwrap());
-    let mut store = Arc::unwrap_or_clone(arc);
+    let mut store = Store::from_file_or_new("./data/store.json").await;
+
+    let mut wrapper = StoreWrapper{
+        store,
+        app_state: app
+    };
+
+    for to_index in [
+        ("grufkork", "snowboll-custom-charts"),
+        ("Cyanopica", "Cyanopica-Charts"),
+        ("Colin", "Colins_Custom_Charts")
+    ]{
+        if wrapper.store
+            .repos
+            .iter()
+            .find(|r| r.username == to_index.0 && r.repo_name == to_index.1)
+            .is_none()
+        {
+            wrapper.store.repos.push(Repo::new(
+                to_index.0.to_string(),
+                to_index.1.to_string(),
+            ));
+        }
+    }
+
+    wrapper.write().await;
     let mut modified = true;
 
+
     loop{
-        store.sync_repos().await;
+        wrapper.store.sync_repos().await;
 
-        store.repos[0].update_filelist().await;
+        for repo in &mut wrapper.store.repos{
+            repo.update_filelist().await;
 
-        store.repos[0].sync_tjas().await;
+            repo.sync_tjas().await;
+            repo.process_waves().await;
+        }
 
         if modified {
+            wrapper.write().await;
             modified = false;
-            store.write("./data/store.json");
-            *app.store.write().unwrap() = Arc::new(store.clone());
         }
-        thread::sleep(Duration::from_mins(1));
+        thread::sleep(Duration::from_mins(100));
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Store {
+    repos: Vec<Repo>,
+}
+
+impl Store {
+    async fn from_file_or_new(path: &str) -> Store {
+        if let Ok(raw) = fs::read_to_string(path).await
+            && let Ok(res) = serde_json::from_str(&raw)
+        {
+            res
+        } else {
+            Store { repos: Vec::new() }
+        }
+    }
+
+    async fn write(&self, path: &str) {
+        let raw = serde_json::to_string_pretty(self).unwrap();
+        fs::write(path, raw).await.unwrap();
+    }
+
+    async fn sync_repos(&mut self) {
+        for repo in &mut self.repos {
+            repo.sync_repo().await;
+        }
+    }
+
+    fn to_chart_entries (&self) -> ChartList {
+        let mut charts = vec![];
+        for repo in &self.repos{
+            for tja in &repo.tjas{
+                if let Some(entry) = tja.csv_serialise(){
+                    charts.push(entry);
+                }
+            }
+        }
+
+        charts.join("\n")
+    }
+}
+
+
+
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Repo {
+    username: String,
+    repo_name: String,
+    commit_hash: Option<String>,
+    tjas: Vec<TjaFile>,
+    hashes: HashMap<String, String>,
+}
+
+// fn string_from_process() -> String{
+//     let mut reader = BufReader::new()
+// }
+
+impl Repo {
+    fn new(username: String, repo_name: String) -> Repo {
+        Repo {
+            username,
+            repo_name,
+            commit_hash: None,
+            tjas: Vec::new(),
+            hashes: HashMap::new(),
+        }
+    }
+
+    fn get_url(&self) -> String {
+        format!(
+            "https://ese.tjadataba.se/{}/{}",
+            self.username, self.repo_name
+        )
+    }
+
+    fn get_local_path(&self) -> String {
+        format!("{REPO_TEMP_DIR}/{}_{}", self.username, self.repo_name)
+    }
+
+    async fn sync_repo(&self) {
+        let repo_path = self.get_local_path();
+
+        let output = Command::new("git")
+            .arg("ls-remote")
+            .arg(self.get_url())
+            // .arg("refs/heads/master")
+            .arg("HEAD")
+            .output()
+            .await
+            .unwrap();
+
+        if !output.status.success() {
+            println!("Failed to get hash for {}", self.repo_name);
+            print_stdout_stderr(&output);
+            return;
+        }
+
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        println!("Output: {stdout}");
+        let hash = stdout.split_whitespace().next().unwrap();
+
+        if self
+            .commit_hash
+            .as_ref()
+            .is_none_or(|last_hash| last_hash != hash)
+        {
+            println!("Hash out of date");
+
+            if std::fs::exists(&repo_path).unwrap() {
+                println!("Repo already exists, refreshing");
+                let output = Command::new("git")
+                    .args(["-C", &repo_path])
+                    .arg("fetch")
+                    .arg("--depth=1")
+                    .output()
+                    .await
+                    .unwrap();
+
+                if !output.status.success() {
+                    println!("Fetch fail");
+                    return;
+                }
+
+                let output = Command::new("git")
+                    .args(["-C", &repo_path])
+                    .arg("reset")
+                    .arg("--hard")
+                    .arg("FETCH_HEAD")
+                    .output()
+                    .await
+                    .unwrap();
+
+                if !output.status.success() {
+                    println!("Reset fail");
+                    return;
+                }
+            } else {
+                println!("Repo doesn't exist, cloning...");
+                let output = Command::new("git")
+                    .arg("clone")
+                    .arg("--depth=1")
+                    .arg("--no-checkout")
+                    .arg("--filter=blob:none")
+                    .arg(self.get_url())
+                    .arg(&repo_path)
+                    .output()
+                    .await
+                    .unwrap();
+
+                if !output.status.success() {
+                    println!("Failed to clone");
+                    print_stdout_stderr(&output);
+                    return;
+                }
+
+                let output = Command::new("git")
+                    .arg("-C")
+                    .arg(&repo_path)
+                    .arg("sparse-checkout")
+                    .args(["set", "--no-cone", "*.[tT][jJ][aA]"])
+                    .output()
+                    .await
+                    .unwrap();
+
+                if !output.status.success() {
+                    println!("sparse-checkout failedd");
+                }
+
+                let output = Command::new("git")
+                    .arg("-C")
+                    .arg(&repo_path)
+                    .arg("checkout")
+                    .output()
+                    .await
+                    .unwrap();
+
+                if !output.status.success() {
+                    println!("Checkout failed");
+                }
+            }
+        }
+    }
+
+    async fn update_filelist(&mut self) {
+        println!("Collecting .tjas...");
+
+        let output = Command::new("git")
+            .args(["-C", &self.get_local_path()])
+            .args(["-c", "core.quotePath=false"])
+            .arg("ls-tree")
+            .arg("-r")
+            .arg("HEAD")
+            .output()
+            .await
+            .unwrap();
+
+        if !output.status.success() {
+            println!("ls-tree failed");
+            return;
+        }
+
+        print_stdout_stderr(&output);
+
+        let stdout = String::from_utf8(output.stdout).unwrap();
+
+        // let files = stdout.split_whitespace().next().unwrap();
+
+        let mut hm = HashMap::new();
+        for line in stdout.lines() {
+            // println!("Line: {line:?}");
+            let mut parts = line.split_whitespace();
+            parts.next();
+            parts.next();
+            let hash = parts.next().unwrap().to_owned();
+            let path = line.split('\t').next_back().unwrap();
+            hm.insert(path.to_string(), hash.clone());
+            // let filename = path.split("/").last().unwrap();
+            if !(path.ends_with(".tja") || path.ends_with(".TJA")) {
+                continue;
+            }
+
+            if let Some(tjafile) = self.tjas.iter_mut().find(|tjafile| tjafile.tracker.file_path == path) {
+            } else {
+                self.tjas.push(TjaFile::new(path.to_owned()));
+            }
+        }
+
+        self.hashes = hm;
+    }
+
+    async fn sync_tjas(&mut self) {
+        let repo_path = self.get_local_path();
+        for tja in &mut self.tjas {
+            tja.sync_descriptor(&repo_path, &self.hashes).await;
+            // tja.process_wave(&repo_path, &self.hashes).await;
+        }
+    }
+
+    async fn process_waves(&mut self) {
+        let url = self.get_url();
+        for tja in &mut self.tjas {
+            tja.process_wave(&url, &self.hashes).await;
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct TjaFile {
+    tracker: GitFileTracker,
+    descriptor: Option<TjaDescriptor>,
+    wave_tracker: Option<WaveTracker>,
+}
+
+impl TjaFile {
+    fn new(path: String) -> TjaFile {
+        TjaFile {
+            tracker: GitFileTracker::new(path),
+            descriptor: None,
+            wave_tracker: None,
+        }
+    }
+
+    async fn sync_descriptor(&mut self, repo_path: &str, hashes: &HashMap<String, String>) {
+        match self.tracker.has_changed(hashes){
+            Ok(Some(remote_hash)) => {
+                self.tracker.set_unchanged(remote_hash.clone());
+                let path = format!("{repo_path}/{}", self.tracker.file_path);
+                if let Ok(file) = fs::read_to_string(&path).await {
+                    let desc = TjaDescriptor::parse(&file);
+
+                    // If the file has changed, we simply assume we need to reprocess the audio file, 
+                    // rather than tracking and diffing eg offset, demo start
+                    if let Ok(mut wt) = WaveTracker::new_from_descriptor(&self.tracker.file_path, &desc).await{
+                        self.wave_tracker = Some(wt);
+                    }
+
+                    self.descriptor = Some(desc);
+                    self.tracker.set_unchanged(remote_hash);
+                    println!("Updated descriptor for {path}");
+                } else {
+                    println!("faild to readd {path}");
+                }
+            },
+            Ok(None) => {
+                println!("Descriptor for {} is up to date", self.tracker.file_path);
+            },
+            Err(e) => {
+                println!("Error checking descriptor for {}: {}", self.tracker.file_path, e);
+            }
+        }
+
+    }
+
+    pub fn csv_serialise(&self) -> Option<String> {
+        fn sanitise(input: &str) -> String {
+            input.replace('\t', " ").replace('\n', " ")
+        }
+
+        if let Some(descriptor) = &self.descriptor{
+            let mut res = 
+                format!("{}\t{}\t", 
+                    sanitise(descriptor.title.as_ref().unwrap_or(&"<No Title>".to_string())),
+                    sanitise(descriptor.subtitle.as_ref().unwrap_or(&"<No Subtitle>".to_string())),
+                );
+
+            res += if let Some(wave) = &self.wave_tracker && wave.processed && let Some(preview_hash) = &wave.tracker.last_processed_hash{
+                preview_hash
+            }else{
+                ""
+            };
+            Some(res)
+        }else{
+            None
+        }
+    }
+
+    async fn process_wave(&mut self, url: &str, hashes: &HashMap<String, String>){
+        if let Some(wt) = &mut self.wave_tracker && let Some(desc) = &self.descriptor{
+            wt.process_if_needed(url, desc, hashes).await;
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct GitFileTracker{
+    pub file_path: String,
+    pub(crate) last_processed_hash: Option<String>
+}
+
+impl GitFileTracker{
+    pub fn new(file_path: String) -> GitFileTracker{
+        GitFileTracker{
+            file_path,
+            last_processed_hash: None
+        }
+    }
+
+    pub fn has_changed(&mut self, hashes: &HashMap<String, String>) -> Result<Option<String>, String> {
+        let Some(remote_hash) = hashes.get(&self.file_path) else{
+            return Err(format!("File {} not found in remote hashes", self.file_path));
+        };
+        if let Some(hash) = &self.last_processed_hash && hash == remote_hash
+        {
+            println!("Descriptor for {} is up to date", self.file_path);
+            return Ok(None);
+        }
+        Ok(Some(remote_hash.to_string()))
+    }
+
+    pub fn set_unchanged(&mut self, new_hash: String){
+        self.last_processed_hash = Some(new_hash);
+
     }
 }

@@ -1,14 +1,14 @@
 use std::{collections::HashMap, path::Path};
 
 use serde::{Deserialize, Serialize};
-use tokio::process::Command;
+use tokio::{fs, process::Command};
 
-use crate::{GitFileTracker, TjaFile, print_stdout_stderr, tjaparser::TjaDescriptor};
+use crate::{ffmpeg, print_stdout_stderr, tjaparser::TjaDescriptor, worker::GitFileTracker};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WaveTracker {
-    tracker: GitFileTracker,
-    processed: bool,
+    pub tracker: GitFileTracker,
+    pub processed: bool,
 }
 
 impl WaveTracker {
@@ -26,47 +26,65 @@ impl WaveTracker {
         let filename = filepath.file_name().unwrap();
         let path = chart_path.join(filename);
 
-        // let output = Command::new("git")
-        //     .args(["-C", repo_path])
-        //     .arg("ls-files")
-        //     .args(["-s", path.to_str().unwrap()])
-        //     .output()
-        //     .await
-        //     .unwrap();
-        //
-        // if !output.status.success() {
-        //     println!("Failed to get hash for wave");
-        //     print_stdout_stderr(&output);
-        //     return Err(());
-        // }
-
-        // let stdout = String::from_utf8(output.stdout).unwrap();
-        // println!("Output: {stdout}");
-        // let hash = stdout.split_whitespace().nth(1).unwrap();
-        // println!("Hash for wave {path:?}: {hash}");
         Ok(WaveTracker {
-            tracker: GitFileTracker::new(path.to_str().unwrap().into()),
+            tracker: GitFileTracker::new(path.to_str().unwrap().replace("\\", "/")),
             processed: false,
         })
     }
 
-    pub async fn process_if_needed(&mut self, repo_path: &str, descriptor: &TjaDescriptor, hashes: &HashMap<String, String>) {
+    pub async fn process_if_needed(&mut self, url: &str, descriptor: &TjaDescriptor, hashes: &HashMap<String, String>) {
+
+        // If hash has changed, set unprocessed. Otherwise let be. If there's no hash, just return
         match self.tracker.has_changed(hashes) {
-            Ok(hash) => {
-                if let Some(hash) = hash{
-                    self.process(repo_path, descriptor).await;
+            Ok(hash_opt) => {
+                if let Some(hash) = hash_opt {
                     self.tracker.set_unchanged(hash);
-                }else{
-                    println!("Wave up to date: {}", self.tracker.file_path);
+                    self.processed = false;
+                } else {
+                    // If there's not a new hash but the file doesn't exist, we must process.
+                    if let Some(hash) = &self.tracker.last_processed_hash && fs::metadata(format!("./data/previews/{hash}.ogg")).await.is_err() {
+                        self.processed = false;
+                    }
                 }
             }
-            Err(_) => {
+            Err(e) => {
                 println!("Failed to get hash for wave file: {}", self.tracker.file_path);
+                println!("{e}");
+                self.processed = false;
+                return;
+            }
+        }
+
+        self.processed = true;
+
+        if !self.processed && let Some(hash) = &self.tracker.last_processed_hash{
+            match self.process(descriptor, url, hash).await{
+                Ok(()) => {
+                    self.processed = true;
+                    self.tracker.set_unchanged(hash.clone());
+                    println!("Audio processed for wave file: {}", self.tracker.file_path);
+                }
+                Err(e) => {
+                    self.processed = false;
+                    println!("Audio process eror for wave file {}: {e}", self.tracker.file_path);
+                }
             }
         }
     }
 
-    async fn process(&mut self, repo_path: &str, descriptor: &TjaDescriptor){
-        
+    async fn process(&self, descriptor: &TjaDescriptor, repo_url: &str, hash: &str) -> Result<(), String> {
+        //https://ese.tjadataba.se/grufkork/snowboll-custom-charts/raw/branch/main/Candy/Candy.ogg
+        // https://ese.tjadataba.se/grufkork/snowboll-custom-charts/raw/branch/main/Vision%20Wings/%E9%B8%A2%20Vision%20Wings.ogg
+        let demostart = descriptor.demostart.unwrap_or(0.);
+        let raw_url = format!("{repo_url}/media/{}", self.tracker.file_path);
+        let url = reqwest::Url::parse(&raw_url).unwrap().to_string();
+        let temp_path = format!("./data/tmp/audio/{hash}.audio");
+        println!("URL: {url}");
+        ffmpeg::download_audio(&url, &temp_path).await?;
+        let transcode_result = ffmpeg::transcode(hash, demostart).await.map_err(|_|"Transcode failed");
+        let _ = fs::remove_file(&temp_path).await;
+        transcode_result?;
+        // println!("Path: {raw_url}");
+        Ok(())
     }
 }
