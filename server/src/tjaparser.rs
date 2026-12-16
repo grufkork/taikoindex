@@ -7,18 +7,31 @@ fn sanitise(input: &str) -> String {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TjaDescriptor {
     pub title: Option<String>,
+    pub titleen: Option<String>,
+    pub titleja: Option<String>,
     pub subtitle: Option<String>,
+    pub subtitleen: Option<String>,
+    pub subtitleja: Option<String>,
+    pub maker: Option<String>,
+
     pub wave: Option<String>,
     pub demostart: Option<f32>,
+    pub bpm: Option<f32>,
 }
 
 impl TjaDescriptor {
     fn blank() -> Self {
         TjaDescriptor {
             title: None,
+            titleen: None,
+            titleja: None,
             subtitle: None,
+            subtitleen: None,
+            subtitleja: None,
+            maker: None,
             wave: None,
             demostart: None,
+            bpm: None,
         }
     }
 
@@ -33,11 +46,21 @@ impl TjaDescriptor {
                 let value = value.trim();
                 match key.as_str() {
                     "title" => tja.title = Some(value.into()),
+                    "titleen" => tja.titleen = Some(value.into()),
+                    "titleja" => tja.titleja = Some(value.into()),
                     "subtitle" => tja.subtitle = Some(value.into()),
+                    "subtitleen" => tja.subtitleen = Some(value.into()),
+                    "subtitleja" => tja.subtitleja = Some(value.into()),
+                    "maker" => tja.maker = Some(value.into()),
                     "wave" => tja.wave = Some(value.into()),
                     "demostart" => {
                         if let Ok(demostart) = value.parse() {
                             tja.demostart = Some(demostart);
+                        }
+                    }
+                    "bpm" => {
+                        if let Ok(bpm) = value.parse() {
+                            tja.bpm = Some(bpm);
                         }
                     }
                     _ => (),
@@ -46,12 +69,5 @@ impl TjaDescriptor {
         }
 
         tja
-    }
-
-    pub fn csv_serialise(&self) -> String{
-        format!("{}\t{}\t", 
-            sanitise(self.title.as_ref().unwrap_or(&"<No Title>".to_string())),
-            sanitise(self.subtitle.as_ref().unwrap_or(&"<No Subtitle>".to_string())),
-        )
     }
 }

@@ -39,20 +39,38 @@
     });
 
     class Chart {
-        title: string;
-        subtitle: string;
         preview: null | string = null;
+        link: string;
+
+        title: string;
+        titleen: string;
+        titleja: string;
+        subtitle: string;
+        subtitleen: string;
+        subtitleja: string;
+        maker: string;
+        bpm: number;
+        
+
         isPlaying = $state(false);
 
 
         constructor(line: string){
             let parts = line.split('\t');
 
-            this.title = parts[0];
-            this.subtitle = parts[1];
-            if (parts[2] != ""){
-                this.preview = parts[2];
+            if (parts[0] != ""){
+                this.preview = parts[0];
             }
+            this.link = parts[1];
+
+            this.title = parts[2];
+            this.titleen = parts[3];
+            this.titleja = parts[4];
+            this.subtitle = parts[5];
+            this.subtitleen = parts[6];
+            this.subtitleja = parts[7];
+            this.maker = parts[8];
+            this.bpm = parseFloat(parts[9]);
         }
     }
 
@@ -142,8 +160,10 @@
                         {/if}
                     </button>
                 </td>
+                <td><a href="https://ese.tjadataba.se/{chart.link}">DL</a></td>
                 <td>{chart.title}</td>
                 <td>{chart.subtitle}</td>
+                <td>{chart.maker}</td>
             </tr>
         {/each}
         </tbody>

@@ -1,5 +1,6 @@
 use std::{collections::HashMap, sync::Arc, thread, time::Duration};
 
+use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use tokio::{fs, process::Command};
 
@@ -98,7 +99,7 @@ impl Store {
         let mut charts = vec![];
         for repo in &self.repos{
             for tja in &repo.tjas{
-                if let Some(entry) = tja.csv_serialise(){
+                if let Some(entry) = tja.csv_serialise(format!("{}/{}", repo.username, repo.repo_name).as_str()){
                     charts.push(entry);
                 }
             }
@@ -360,23 +361,35 @@ impl TjaFile {
 
     }
 
-    pub fn csv_serialise(&self) -> Option<String> {
+    pub fn csv_serialise(&self, repo_path: &str) -> Option<String> {
         fn sanitise(input: &str) -> String {
-            input.replace('\t', " ").replace('\n', " ")
+            input.replace(['\t', '\n'], " ")
         }
 
         if let Some(descriptor) = &self.descriptor{
-            let mut res = 
-                format!("{}\t{}\t", 
-                    sanitise(descriptor.title.as_ref().unwrap_or(&"<No Title>".to_string())),
-                    sanitise(descriptor.subtitle.as_ref().unwrap_or(&"<No Subtitle>".to_string())),
-                );
-
-            res += if let Some(wave) = &self.wave_tracker && wave.processed && let Some(preview_hash) = &wave.tracker.last_processed_hash{
+            let mut res = if let Some(wave) = &self.wave_tracker && wave.processed && let Some(preview_hash) = &wave.tracker.last_processed_hash{
                 preview_hash
             }else{
                 ""
-            };
+            }.to_string();
+            res += "\t";
+
+            // Drop filename
+            let file_dir = self.tracker.file_path.split('/').rev().skip(1).collect::<Vec<&str>>().iter().rev().join("/");
+            let path = format!("{repo_path}/src/branch/HEAD/{}", file_dir);
+
+            res += 
+                &format!("{path}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", 
+                    sanitise(descriptor.title.as_ref().unwrap_or(&"".to_string())),
+                    sanitise(descriptor.titleen.as_ref().unwrap_or(&"".to_string())),
+                    sanitise(descriptor.titleja.as_ref().unwrap_or(&"".to_string())),
+                    sanitise(descriptor.subtitle.as_ref().unwrap_or(&"".to_string())),
+                    sanitise(descriptor.subtitleen.as_ref().unwrap_or(&"".to_string())),
+                    sanitise(descriptor.subtitleja.as_ref().unwrap_or(&"".to_string())),
+                    sanitise(descriptor.maker.as_ref().unwrap_or(&"".to_string())),
+                    descriptor.bpm.map(|bpm| bpm.to_string()).unwrap_or(String::new())
+                );
+
             Some(res)
         }else{
             None
