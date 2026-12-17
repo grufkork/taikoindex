@@ -340,13 +340,8 @@
 <div id="content">
     {#if charts}
         <audio bind:this={audio}></audio>
+        <i>ese.tjadataba.se Chart Index &nbsp; <a href="https://github.com/grufkork/taikoindex">Source</a></i><br/>
         
-        Sorting: <select bind:value={filter.sorting}>
-            {#each Object.keys(sortings) as sorting}
-                <option value={sorting}>{sorting}</option>
-            {/each}
-        </select>
-        <input type="checkbox" bind:checked={filter.reverseSort} /> Reverse Sort<br/>
         {#each columnsPretty as [column, pretty]}
             <span class="category {columns[column]?'active':'inactive' }" onclick={() => columns[column] = !columns[column]}>
                 {pretty}
@@ -356,6 +351,12 @@
             placeholder="Search all fields" 
             bind:value={filter.freetext}
         />
+        Sorting: <select bind:value={filter.sorting}>
+            {#each Object.keys(sortings) as sorting}
+                <option value={sorting}>{sorting}</option>
+            {/each}
+        </select>
+        <input type="checkbox" bind:checked={filter.reverseSort} /> Reverse Sort<br/>
         <table>
             <thead>
                 <tr>
