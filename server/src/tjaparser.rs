@@ -26,6 +26,7 @@ impl CourseType{
 pub struct Course {
     pub(crate) difficulty: CourseType,
     pub(crate) level: i32,
+    pub notes_per_second: f32,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -61,6 +62,7 @@ impl TjaDescriptor {
         }
     }
 
+    // The note parsing here is rudimentary (ignores splits, and probably a bunch of other issuse)
     pub fn parse(input: &str) -> Self {
         let input = input.strip_prefix("\u{FEFF}").unwrap_or(input);
         let mut input = input.lines();
@@ -116,6 +118,7 @@ impl TjaDescriptor {
                                     tja.courses.push(Course{
                                         difficulty: difficulty.clone().unwrap(),
                                         level: level.unwrap(),
+                                        notes_per_second: if time != 0.0 {notes_total as f32 / time}else{0.0},
                                     });
                                     break;
                                 }
@@ -139,7 +142,7 @@ impl TjaDescriptor {
                                             notes_total += 1;
                                         }
                                         ',' => {
-                                            // This is a close-enough approximation
+                                            // Close-enough approximation, doesn't account for mid-measure changes
                                             time += 60.0 / bpm * measure * 4.;
                                         }
                                         '/' => { // Comment

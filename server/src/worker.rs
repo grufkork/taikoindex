@@ -28,7 +28,7 @@ pub async fn worker_thread(app: Arc<AppState>){
         app_state: app
     };
 
-    for line in fs::read_to_string("./data/source_repos.txt").await.unwrap().lines() {
+    for line in fs::read_to_string("./source_repos.txt").await.unwrap().lines() {
         if let Some((uname, rname)) = line.split_once(' ') {
             let uname = uname.trim();
             let rname = rname.trim();
@@ -48,6 +48,10 @@ pub async fn worker_thread(app: Arc<AppState>){
 
 
     loop{
+        // Print current time 
+        let now = chrono::Local::now();
+        println!("--- Starting sync at {} ---", now.format("%Y-%m-%d %H:%M:%S"));
+
         for repo in &mut wrapper.store.repos{
             println!(" --- Processing {}/{} ---", repo.username, repo.repo_name);
             repo.sync_repo().await;
@@ -62,7 +66,7 @@ pub async fn worker_thread(app: Arc<AppState>){
             modified = false;
         }
         println!("--- Ready! ---");
-        thread::sleep(Duration::from_mins(100));
+        thread::sleep(Duration::from_mins(117));
     }
 }
 
@@ -85,11 +89,6 @@ impl Store {
     async fn write(&self, path: &str) {
         let raw = serde_json::to_string_pretty(self).unwrap();
         fs::write(path, raw).await.unwrap();
-    }
-
-    async fn sync_repos(&mut self) {
-        for repo in &mut self.repos {
-        }
     }
 
     fn to_chart_entries (&self) -> ChartList {
@@ -168,7 +167,7 @@ impl Repo {
         if self
             .commit_hash
             .as_ref()
-            .is_none_or(|last_hash| last_hash != hash)
+            .is_none_or(|last_hash| last_hash != hash) || fs::metadata(&repo_path).await.is_err()
         {
             println!("Hash out of date");
 
@@ -433,10 +432,14 @@ impl TjaFile {
             let file_dir = self.tracker.file_path.split('/').rev().skip(1).collect::<Vec<&str>>().iter().rev().join("/");
             let path = format!("{repo_path}/src/branch/HEAD/{}", file_dir);
 
-            let parent_folder = file_dir.split('/').rev().nth(1).unwrap_or("");
+            let mut path_parts = file_dir.split('/');
+            let root_folder = match path_parts.next() {
+                Some(root_folder) if path_parts.next().is_some() => root_folder,
+                _ => "",
+            };
 
             let courses = [CourseType::Easy, CourseType::Normal, CourseType::Hard, CourseType::Oni, CourseType::Ura].map(|difficulty| {
-                descriptor.courses.iter().find(|course| course.difficulty == difficulty).map(|course| course.level.to_string()).unwrap_or(String::new())
+                descriptor.courses.iter().find(|course| course.difficulty == difficulty).map(|course| format!("{}\t{}", course.level, course.notes_per_second)).unwrap_or("\t".to_string())
             }).join("\t");
 
             res += 
@@ -451,7 +454,7 @@ impl TjaFile {
                     sanitise(descriptor.subtitleja.as_ref().unwrap_or(&"".to_string())),
                     sanitise(descriptor.maker.as_ref().unwrap_or(&"".to_string())),
                     descriptor.bpm.map(|bpm| bpm.to_string()).unwrap_or(String::new()),
-                    parent_folder,
+                    root_folder,
                     courses,
                 );
 

@@ -123,6 +123,12 @@
         hard: number;
         oni: number;
         ura: number;
+
+        easy_nps: number;
+        normal_nps: number;
+        hard_nps: number;
+        oni_nps: number;
+        ura_nps: number;
         
 
         isPlaying = $state(false);
@@ -150,10 +156,15 @@
             this.category = parts[12];
 
             this.easy = nanToNeg1(parseInt(parts[13]));
-            this.normal = nanToNeg1(parseInt(parts[14]));
-            this.hard = nanToNeg1(parseInt(parts[15]));
-            this.oni = nanToNeg1(parseInt(parts[16]));
-            this.ura = nanToNeg1(parseInt(parts[17]));
+            this.easy_nps = nanToNeg1(parseFloat(parts[14]));
+            this.normal = nanToNeg1(parseInt(parts[15]));
+            this.normal_nps = nanToNeg1(parseFloat(parts[16]));
+            this.hard = nanToNeg1(parseInt(parts[17]));
+            this.hard_nps = nanToNeg1(parseFloat(parts[18]));
+            this.oni = nanToNeg1(parseInt(parts[19]));
+            this.oni_nps = nanToNeg1(parseFloat(parts[20]));
+            this.ura = nanToNeg1(parseInt(parts[21]));
+            this.ura_nps = nanToNeg1(parseFloat(parts[22]));
         }
     }
 
@@ -318,6 +329,11 @@
     tbody tr:nth-child(odd) {
         background-color: #222;
     }
+
+    .notespersecond {
+        color: #aaa;
+        font-size: 0.8em;
+    }
 </style>
 
 
@@ -376,11 +392,11 @@
                     {#if columns.category}<th class="column"><input type="text" placeholder="Filter" bind:value={filter.category} /></th>{/if}
                     {#if columns.maker}<th class="column"><input type="text" placeholder="Filter" bind:value={filter.maker} /></th>{/if}
                     {#if columns.courses}
-                        <th class="column"></th>
-                        <th class="column"></th>
-                        <th class="column"></th>
-                        <th class="column"></th>
-                        <th class="column"></th>
+                        <th class="column"><span class="notespersecond">N/s</span></th>
+                        <th class="column"><span class="notespersecond">N/s</span></th>
+                        <th class="column"><span class="notespersecond">N/s</span></th>
+                        <th class="column"><span class="notespersecond">N/s</span></th>
+                        <th class="column"><span class="notespersecond">N/s</span></th>
                     {/if}
                     {#if columns.bpm}<th class="column"></th>{/if}
                     {#if columns.creation_time}<th class="column"></th>{/if}
@@ -409,11 +425,12 @@
                     {#if columns.category}<td class="column">{chart.category}</td>{/if}
                     {#if columns.maker}<td class="column">{chart.maker}</td>{/if}
                     {#if columns.courses}
-                        <td class="column">{chart.easy == -1 ? "" : chart.easy}</td>
-                        <td class="column">{chart.normal == -1 ? "" : chart.normal}</td>
-                        <td class="column">{chart.hard == -1 ? "" : chart.hard}</td>
-                        <td class="column">{chart.oni == -1 ? "" : chart.oni}</td>
-                        <td class="column">{chart.ura == -1 ? "" : chart.ura}</td>
+                        <!-- <td class="column">{chart.easy == -1 ? "" : chart.easy + " " + chart.easy_nps.toFixed(1)}</td> -->
+                        <td class="column">{#if chart.easy  != -1} {chart.easy} <span class="notespersecond">{chart.easy_nps.toFixed(1)}</span> {/if}</td>
+                        <td class="column">{#if chart.normal != -1} {chart.normal} <span class="notespersecond">{chart.normal_nps.toFixed(1)}</span> {/if}</td>
+                        <td class="column">{#if chart.hard   != -1} {chart.hard} <span class="notespersecond">{chart.hard_nps.toFixed(1)}</span> {/if}</td>
+                        <td class="column">{#if chart.oni    != -1} {chart.oni} <span class="notespersecond">{chart.oni_nps.toFixed(1)}</span> {/if}</td>
+                        <td class="column">{#if chart.ura    != -1} {chart.ura} <span class="notespersecond">{chart.ura_nps.toFixed(1)}</span> {/if}</td>
                     {/if}
                     {#if columns.bpm}<td class="column">{chart.bpm}</td>{/if}
                     {#if columns.creation_time}<td class="column">{dateFormatter.format(new Date(chart.creation_time * 1000))}</td>{/if}
