@@ -3,8 +3,4 @@
 
 </script>
 
-Hello
-
-<ChartLister>
-
-</ChartLister>
+<ChartLister></ChartLister>

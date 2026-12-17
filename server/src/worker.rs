@@ -4,7 +4,7 @@ use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use tokio::{fs, process::Command};
 
-use crate::{AppState, ChartEntry, ChartList, REPO_TEMP_DIR, print_stdout_stderr, tjaparser::TjaDescriptor, wave::WaveTracker};
+use crate::{AppState, ChartEntry, ChartList, REPO_TEMP_DIR, print_stdout_stderr, tjaparser::{Course, CourseType, TjaDescriptor}, wave::WaveTracker};
 
 
 struct StoreWrapper{
@@ -181,7 +181,7 @@ impl Repo {
                 let output = Command::new("git")
                     .args(["-C", &repo_path])
                     .arg("fetch")
-                    .arg("--depth=1")
+                    // .arg("--depth=1")
                     .output()
                     .await
                     .unwrap();
@@ -208,7 +208,7 @@ impl Repo {
                 println!("Repo doesn't exist, cloning...");
                 let output = Command::new("git")
                     .arg("clone")
-                    .arg("--depth=1")
+                    // .arg("--depth=1")
                     .arg("--no-checkout")
                     .arg("--filter=blob:none")
                     .arg(self.get_url())
@@ -266,17 +266,63 @@ impl Repo {
 
         if !output.status.success() {
             println!("ls-tree failed");
+            print_stdout_stderr(&output);
             return;
         }
+        let ls_tree = String::from_utf8(output.stdout).unwrap();
 
-        print_stdout_stderr(&output);
 
-        let stdout = String::from_utf8(output.stdout).unwrap();
 
-        // let files = stdout.split_whitespace().next().unwrap();
+
+        let output = Command::new("git")
+            .args(["-C", &self.get_local_path()])
+            .args(["-c", "core.quotePath=false"])
+            .arg("log")
+            .args(["--format=C %at", "--name-status", "--no-renames", "--", ":(icase)*.tja"])
+            .output()
+            .await
+            .unwrap();
+
+        if !output.status.success() {
+            println!("git log failed");
+            print_stdout_stderr(&output);
+            return;
+        }
+        let log_output = String::from_utf8(output.stdout).unwrap();
+        println!("Log output: {log_output}");
+
+        let mut date_hashmap: HashMap<String, (u64, u64)> = HashMap::new();
+        let mut current_date = 0;
+        for line in log_output.lines(){
+            if let Some(c) = line.chars().nth(0){
+                match c{
+                    'C' => {
+                        current_date = line.split_whitespace().nth(1).unwrap_or("0").parse::<u64>().unwrap_or(0);
+                    },
+                    'A' | 'M' => {
+                        if let Some((_, filename)) = line.split_once('\t'){
+                            println!("File: {filename}, Date: {current_date}");
+                            if let Some((creation, _edit)) = date_hashmap.get_mut(filename){
+                                println!("Update record");
+                                *creation = current_date;
+                            }else{
+                                date_hashmap.insert(filename.to_string(), (current_date, current_date));
+                                println!("New record");
+                            }
+                        }
+                    },
+                    _=> ()
+                }
+            }
+        }
+
+        println!("Date hashmap: {date_hashmap:?}");
+
+
+
 
         let mut hm = HashMap::new();
-        for line in stdout.lines() {
+        for line in ls_tree.lines() {
             // println!("Line: {line:?}");
             let mut parts = line.split_whitespace();
             parts.next();
@@ -290,8 +336,17 @@ impl Repo {
             }
 
             if let Some(tjafile) = self.tjas.iter_mut().find(|tjafile| tjafile.tracker.file_path == path) {
+                if let Some((creation, modification)) = date_hashmap.get(path){
+                    tjafile.creation_time = Some(*creation);
+                    tjafile.modification_time = Some(*modification);
+                }
             } else {
-                self.tjas.push(TjaFile::new(path.to_owned()));
+                let mut new_tja = TjaFile::new(path.to_owned());
+                if let Some((creation, modification)) = date_hashmap.get(path){
+                    new_tja.creation_time = Some(*creation);
+                    new_tja.modification_time = Some(*modification);
+                }
+                self.tjas.push(new_tja);
             }
         }
 
@@ -317,6 +372,8 @@ impl Repo {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 struct TjaFile {
     tracker: GitFileTracker,
+    creation_time: Option<u64>,
+    modification_time: Option<u64>,
     descriptor: Option<TjaDescriptor>,
     wave_tracker: Option<WaveTracker>,
 }
@@ -327,6 +384,8 @@ impl TjaFile {
             tracker: GitFileTracker::new(path),
             descriptor: None,
             wave_tracker: None,
+            creation_time: None,
+            modification_time: None,
         }
     }
 
@@ -352,7 +411,7 @@ impl TjaFile {
                 }
             },
             Ok(None) => {
-                println!("Descriptor for {} is up to date", self.tracker.file_path);
+                // println!("Descriptor for {} is up to date", self.tracker.file_path);
             },
             Err(e) => {
                 println!("Error checking descriptor for {}: {}", self.tracker.file_path, e);
@@ -378,8 +437,16 @@ impl TjaFile {
             let file_dir = self.tracker.file_path.split('/').rev().skip(1).collect::<Vec<&str>>().iter().rev().join("/");
             let path = format!("{repo_path}/src/branch/HEAD/{}", file_dir);
 
+            let parent_folder = file_dir.split('/').rev().nth(1).unwrap_or("");
+
+            let courses = [CourseType::Easy, CourseType::Normal, CourseType::Hard, CourseType::Oni, CourseType::Ura].map(|difficulty| {
+                descriptor.courses.iter().find(|course| course.difficulty == difficulty).map(|course| course.level.to_string()).unwrap_or(String::new())
+            }).join("\t");
+
             res += 
-                &format!("{path}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", 
+                &format!("{path}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", 
+                    sanitise(&self.creation_time.unwrap_or(0).to_string()),
+                    sanitise(&self.modification_time.unwrap_or(0).to_string()),
                     sanitise(descriptor.title.as_ref().unwrap_or(&"".to_string())),
                     sanitise(descriptor.titleen.as_ref().unwrap_or(&"".to_string())),
                     sanitise(descriptor.titleja.as_ref().unwrap_or(&"".to_string())),
@@ -387,7 +454,9 @@ impl TjaFile {
                     sanitise(descriptor.subtitleen.as_ref().unwrap_or(&"".to_string())),
                     sanitise(descriptor.subtitleja.as_ref().unwrap_or(&"".to_string())),
                     sanitise(descriptor.maker.as_ref().unwrap_or(&"".to_string())),
-                    descriptor.bpm.map(|bpm| bpm.to_string()).unwrap_or(String::new())
+                    descriptor.bpm.map(|bpm| bpm.to_string()).unwrap_or(String::new()),
+                    parent_folder,
+                    courses,
                 );
 
             Some(res)
@@ -423,7 +492,7 @@ impl GitFileTracker{
         };
         if let Some(hash) = &self.last_processed_hash && hash == remote_hash
         {
-            println!("Descriptor for {} is up to date", self.file_path);
+            // println!("Descriptor for {} is up to date", self.file_path);
             return Ok(None);
         }
         Ok(Some(remote_hash.to_string()))

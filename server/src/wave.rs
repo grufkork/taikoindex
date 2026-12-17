@@ -55,7 +55,7 @@ impl WaveTracker {
             }
         }
 
-        self.processed = true;
+        // self.processed = true;
 
         if !self.processed && let Some(hash) = &self.tracker.last_processed_hash{
             match self.process(descriptor, url, hash).await{

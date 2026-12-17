@@ -1,6 +1,7 @@
-use tokio::{fs::{self, File}, io::{AsyncWriteExt, BufWriter}, process::Command};
+// Approx 300 MB / 1000 songs
+use tokio::{fs::{self, File}, AsyncWriteExt, process::Command};
+use crate::{print_stdout_stderr};
 
-use crate::{print_stdout_stderr, tjaparser::TjaDescriptor};
 
 const MAX_AUDIO_SIZE: u64 = 20 * 1024 * 1024;
 
@@ -42,10 +43,12 @@ pub async fn transcode(hash: &str, offset: f32) -> Result<(), ()> {
         .args(["-t", "30"])
 
         .args(["-i", &format!("./data/tmp/audio/{hash}.audio")])
+        .args(["-af", "afade=t=in:st=0:d=0.1,afade=t=out:st=29.9:d=0.1:curve=qsin"])
         .args(["-fs", "1M"]) // 30s*128kbps ~= 0.5M
         .args(["-map", "0:a:0"])
         .args(["-c:a:0", "libopus"])
         .args(["-b:a:0", "96k"])
+        .args(["-map_metadata", "-1"])
         .arg(format!("./data/previews/{hash}.ogg"))
         //-af "afade=t=in:st=0:d=0.25,afade=t=out:st=19.5:d=0.5"
 
