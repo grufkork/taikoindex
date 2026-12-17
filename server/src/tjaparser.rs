@@ -1,9 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-fn sanitise(input: &str) -> String {
-    input.replace('\t', " ").replace('\n', " ")
-}
-
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub enum CourseType{
     Easy,
@@ -110,7 +106,7 @@ impl TjaDescriptor {
                         let mut notes_total = 0;
                         let mut time = 0.0;
                         let mut measure = 1.0;
-                        while let Some(line) = input.next(){
+                        for line in input.by_ref(){
                             if line.starts_with("//"){
                                 continue;
                             }
@@ -130,17 +126,16 @@ impl TjaDescriptor {
                                         }
                                     }else if a == "#MEASURE"{
                                         let mut split = b.split("/");
-                                        if let (Some(num), Some(denom)) = (split.next(), split.next()){
-                                            if let (Ok(num), Ok(denom)) = (num.parse::<f32>(), denom.parse::<f32>()){
+                                        if let (Some(num), Some(denom)) = (split.next(), split.next())
+                                            && let (Ok(num), Ok(denom)) = (num.parse::<f32>(), denom.parse::<f32>()){
                                                 measure = num / denom;
                                             }
-                                        }
                                     }
                                 }
                             }else{
                                 for char in line.chars(){
                                     match char{
-                                        '1'|'2'|'3'|'4' => {
+                                        '1'..='4' => {
                                             notes_total += 1;
                                         }
                                         ',' => {

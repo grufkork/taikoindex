@@ -4,7 +4,7 @@ use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use tokio::{fs, process::Command};
 
-use crate::{AppState, ChartEntry, ChartList, REPO_TEMP_DIR, print_stdout_stderr, tjaparser::{Course, CourseType, TjaDescriptor}, wave::WaveTracker};
+use crate::{AppState, ChartList, REPO_TEMP_DIR, print_stdout_stderr, tjaparser::{CourseType, TjaDescriptor}, wave::WaveTracker};
 
 
 struct StoreWrapper{
@@ -21,7 +21,7 @@ impl StoreWrapper{
 }
 
 pub async fn worker_thread(app: Arc<AppState>){
-    let mut store = Store::from_file_or_new("./data/store.json").await;
+    let store = Store::from_file_or_new("./data/store.json").await;
 
     let mut wrapper = StoreWrapper{
         store,
@@ -202,7 +202,6 @@ impl Repo {
 
                 if !output.status.success() {
                     println!("Reset fail");
-                    return;
                 }
             } else {
                 println!("Repo doesn't exist, cloning...");
@@ -399,7 +398,7 @@ impl TjaFile {
 
                     // If the file has changed, we simply assume we need to reprocess the audio file, 
                     // rather than tracking and diffing eg offset, demo start
-                    if let Ok(mut wt) = WaveTracker::new_from_descriptor(&self.tracker.file_path, &desc).await{
+                    if let Ok(wt) = WaveTracker::new_from_descriptor(&self.tracker.file_path, &desc).await{
                         self.wave_tracker = Some(wt);
                     }
 

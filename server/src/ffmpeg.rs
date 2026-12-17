@@ -1,6 +1,6 @@
 // Approx 300 MB / 1000 songs
-use tokio::{fs::{self, File}, AsyncWriteExt, process::Command};
-use crate::{print_stdout_stderr};
+use tokio::{fs::{self, File}, io::AsyncWriteExt, process::Command};
+use crate::{print_stdout_stderr, WAVE_PREVIEW_DIR};
 
 
 const MAX_AUDIO_SIZE: u64 = 20 * 1024 * 1024;
@@ -49,12 +49,13 @@ pub async fn transcode(hash: &str, offset: f32) -> Result<(), ()> {
         .args(["-c:a:0", "libopus"])
         .args(["-b:a:0", "96k"])
         .args(["-map_metadata", "-1"])
-        .arg(format!("./data/previews/{hash}.ogg"))
+        .arg(format!("{WAVE_PREVIEW_DIR}/{hash}.ogg",))
         //-af "afade=t=in:st=0:d=0.25,afade=t=out:st=19.5:d=0.5"
 
         .output()
         .await
         .unwrap();
+
 
     if !output.status.success() {
         println!("Transcode failed");

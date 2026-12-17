@@ -1,9 +1,9 @@
 use std::{collections::HashMap, path::Path};
 
 use serde::{Deserialize, Serialize};
-use tokio::{fs, process::Command};
+use tokio::fs;
 
-use crate::{ffmpeg, print_stdout_stderr, tjaparser::TjaDescriptor, worker::GitFileTracker};
+use crate::{ffmpeg, tjaparser::TjaDescriptor, worker::GitFileTracker};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WaveTracker {
