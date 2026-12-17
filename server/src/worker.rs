@@ -28,21 +28,18 @@ pub async fn worker_thread(app: Arc<AppState>){
         app_state: app
     };
 
-    for to_index in [
-        ("grufkork", "snowboll-custom-charts"),
-        ("Cyanopica", "Cyanopica-Charts"),
-        ("Colin", "Colins_Custom_Charts")
-    ]{
-        if wrapper.store
-            .repos
-            .iter()
-            .find(|r| r.username == to_index.0 && r.repo_name == to_index.1)
-            .is_none()
-        {
-            wrapper.store.repos.push(Repo::new(
-                to_index.0.to_string(),
-                to_index.1.to_string(),
-            ));
+    for line in fs::read_to_string("./data/source_repos.txt").await.unwrap().lines() {
+        if let Some((uname, rname)) = line.split_once(' ') {
+            let uname = uname.trim();
+            let rname = rname.trim();
+            if wrapper.store
+                .repos
+                .iter()
+                .find(|r| r.username == uname && r.repo_name == rname)
+                .is_none()
+            {
+                wrapper.store.repos.push(Repo::new(uname.into(), rname.into()));
+            }
         }
     }
 
@@ -51,9 +48,9 @@ pub async fn worker_thread(app: Arc<AppState>){
 
 
     loop{
-        wrapper.store.sync_repos().await;
-
         for repo in &mut wrapper.store.repos{
+            println!(" --- Processing {}/{} ---", repo.username, repo.repo_name);
+            repo.sync_repo().await;
             repo.update_filelist().await;
 
             repo.sync_tjas().await;
@@ -64,6 +61,7 @@ pub async fn worker_thread(app: Arc<AppState>){
             wrapper.write().await;
             modified = false;
         }
+        println!("--- Ready! ---");
         thread::sleep(Duration::from_mins(100));
     }
 }
@@ -91,7 +89,6 @@ impl Store {
 
     async fn sync_repos(&mut self) {
         for repo in &mut self.repos {
-            repo.sync_repo().await;
         }
     }
 
@@ -147,7 +144,7 @@ impl Repo {
         format!("{REPO_TEMP_DIR}/{}_{}", self.username, self.repo_name)
     }
 
-    async fn sync_repo(&self) {
+    async fn sync_repo(&mut self) {
         let repo_path = self.get_local_path();
 
         let output = Command::new("git")
@@ -166,7 +163,6 @@ impl Repo {
         }
 
         let stdout = String::from_utf8(output.stdout).unwrap();
-        println!("Output: {stdout}");
         let hash = stdout.split_whitespace().next().unwrap();
 
         if self
@@ -188,6 +184,7 @@ impl Repo {
 
                 if !output.status.success() {
                     println!("Fetch fail");
+                    print_stdout_stderr(&output);
                     return;
                 }
 
@@ -202,7 +199,10 @@ impl Repo {
 
                 if !output.status.success() {
                     println!("Reset fail");
+                    print_stdout_stderr(&output);
+                    return;
                 }
+                self.commit_hash = Some(hash.to_string());
             } else {
                 println!("Repo doesn't exist, cloning...");
                 let output = Command::new("git")
@@ -233,6 +233,8 @@ impl Repo {
 
                 if !output.status.success() {
                     println!("sparse-checkout failedd");
+                    print_stdout_stderr(&output);
+                    return;
                 }
 
                 let output = Command::new("git")
@@ -245,7 +247,10 @@ impl Repo {
 
                 if !output.status.success() {
                     println!("Checkout failed");
+                    print_stdout_stderr(&output);
+                    return;
                 }
+                self.commit_hash = Some(hash.to_string());
             }
         }
     }
@@ -288,7 +293,6 @@ impl Repo {
             return;
         }
         let log_output = String::from_utf8(output.stdout).unwrap();
-        println!("Log output: {log_output}");
 
         let mut date_hashmap: HashMap<String, (u64, u64)> = HashMap::new();
         let mut current_date = 0;
@@ -300,13 +304,10 @@ impl Repo {
                     },
                     'A' | 'M' => {
                         if let Some((_, filename)) = line.split_once('\t'){
-                            println!("File: {filename}, Date: {current_date}");
                             if let Some((creation, _edit)) = date_hashmap.get_mut(filename){
-                                println!("Update record");
                                 *creation = current_date;
                             }else{
                                 date_hashmap.insert(filename.to_string(), (current_date, current_date));
-                                println!("New record");
                             }
                         }
                     },
@@ -314,10 +315,6 @@ impl Repo {
                 }
             }
         }
-
-        println!("Date hashmap: {date_hashmap:?}");
-
-
 
 
         let mut hm = HashMap::new();
@@ -404,7 +401,7 @@ impl TjaFile {
 
                     self.descriptor = Some(desc);
                     self.tracker.set_unchanged(remote_hash);
-                    println!("Updated descriptor for {path}");
+                    println!("Updated descriptor for {}", self.tracker.file_path);
                 } else {
                     println!("faild to readd {path}");
                 }

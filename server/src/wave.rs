@@ -23,7 +23,10 @@ impl WaveTracker {
         };
         let filepath = Path::new(&wavepath);
         // Only allow audio files next to the .tja
-        let filename = filepath.file_name().unwrap();
+        let Some(filename) = filepath.file_name() else {
+            println!("Invalid wave path: {}", wavepath);
+            return Err(());
+        };
         let path = chart_path.join(filename);
 
         Ok(WaveTracker {
@@ -62,11 +65,11 @@ impl WaveTracker {
                 Ok(()) => {
                     self.processed = true;
                     self.tracker.set_unchanged(hash.clone());
-                    println!("Audio processed for wave file: {}", self.tracker.file_path);
+                    // println!("Audio processed for wave file: {}", self.tracker.file_path);
                 }
                 Err(e) => {
                     self.processed = false;
-                    println!("Audio process eror for wave file {}: {e}", self.tracker.file_path);
+                    println!("Audio process error for wave file {}: {e}", self.tracker.file_path);
                 }
             }
         }
@@ -79,12 +82,11 @@ impl WaveTracker {
         let raw_url = format!("{repo_url}/media/{}", self.tracker.file_path);
         let url = reqwest::Url::parse(&raw_url).unwrap().to_string();
         let temp_path = format!("./data/tmp/audio/{hash}.audio");
-        println!("URL: {url}");
+        println!("Generating preview for {}", self.tracker.file_path);
         ffmpeg::download_audio(&url, &temp_path).await?;
         let transcode_result = ffmpeg::transcode(hash, demostart).await.map_err(|_|"Transcode failed");
         let _ = fs::remove_file(&temp_path).await;
         transcode_result?;
-        // println!("Path: {raw_url}");
         Ok(())
     }
 }

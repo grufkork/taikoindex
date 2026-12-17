@@ -1,9 +1,10 @@
 <script lang="ts">
+    // < 500kB/1000 songs, about 85kB/1000 when compressed
     import { untrack } from "svelte";
 
     const INITIAL_VISIBLE_CHARTS = 100;
 
-    let charts: null | Chart[] = $state(null);
+    let charts: null | Chart[] = $state.raw(null);
     let filtered_charts: null | Chart[] = $state(null);
     let status = $state("Fetching charts...");
 
@@ -46,9 +47,11 @@
         }
     }
 
+    const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+    const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "short" });
 
 
-    let sortings: Record<string, number[]> = $state({});
+    let sortings: Record<string, number[]> = {};
 
     let filter = $state({
         freetext: "",
@@ -96,6 +99,8 @@
         ["modification_time", "Updated"],
     ];
 
+    let nanToNeg1 = (x: number) => isNaN(x) ? -1 : x;
+
     class Chart {
         preview: null | string = null;
         link: string;
@@ -121,7 +126,7 @@
         
 
         isPlaying = $state(false);
-
+        
 
         constructor(line: string){
             let parts = line.split('\t');
@@ -144,11 +149,11 @@
             this.bpm = parseFloat(parts[11]);
             this.category = parts[12];
 
-            this.easy = parseInt(parts[13]) || -1;
-            this.normal = parseInt(parts[14]) || -1;
-            this.hard = parseInt(parts[15]) || -1;
-            this.oni = parseInt(parts[16]) || -1;
-            this.ura = parseInt(parts[17]) || -1;
+            this.easy = nanToNeg1(parseInt(parts[13]));
+            this.normal = nanToNeg1(parseInt(parts[14]));
+            this.hard = nanToNeg1(parseInt(parts[15]));
+            this.oni = nanToNeg1(parseInt(parts[16]));
+            this.ura = nanToNeg1(parseInt(parts[17]));
         }
     }
 
@@ -165,11 +170,12 @@
                     chartlist.push([i, new Chart(lines[i])]);
                 }
 
-                sortings["title"] = chartlist.toSorted((a, b) => a[1].title.localeCompare(b[1].title)).map(([idx, _]) => idx);
-                sortings["subtitle"] = chartlist.toSorted((a, b) => a[1].subtitle.localeCompare(b[1].subtitle)).map(([idx, _]) => idx);
-                sortings["maker"] = chartlist.toSorted((a, b) => a[1].maker.localeCompare(b[1].maker)).map(([idx, _]) => idx);
-                sortings["created"] = chartlist.toSorted((a, b) => a[1].creation_time - b[1].creation_time).map(([idx, _]) => idx).reverse();
-                sortings["updated"] = chartlist.toSorted((a, b) => a[1].modification_time - b[1].modification_time).map(([idx, _]) => idx).reverse();
+
+                sortings["title"] = chartlist.toSorted((a,b) => collator.compare(a[1].title, b[1].title) ).map(([idx, _]) => idx);
+                sortings["subtitle"] = chartlist.toSorted((a,b) => collator.compare(a[1].subtitle, b[1].subtitle) ).map(([idx, _]) => idx);
+                sortings["maker"] = chartlist.toSorted((a,b) => collator.compare(a[1].maker, b[1].maker) ).map(([idx, _]) => idx);
+                sortings["created"] = chartlist.toSorted((a, b) => b[1].creation_time - a[1].creation_time).map(([idx, _]) => idx);
+                sortings["updated"] = chartlist.toSorted((a, b) => b[1].modification_time - a[1].modification_time).map(([idx, _]) => idx);
                 sortings["bpm"] = chartlist.toSorted((a, b) => a[1].bpm - b[1].bpm).map(([idx, _]) => idx);
 
                 sortings["easy"] = chartlist.toSorted((a, b) => a[1].easy - b[1].easy).map(([idx, _]) => idx).reverse();
@@ -393,7 +399,7 @@
                             {/if}
                         </button>
                     </td>
-                    <td><a href="https://ese.tjadataba.se/{chart.link}">DL</a></td>
+                    <td><a target="_blank" rel="noopener noreferrer" href="https://ese.tjadataba.se/{chart.link}">DL</a></td>
                     {#if columns.title}<td class="column">{chart.title}</td>{/if}
                     {#if columns.titleen}<td class="column">{chart.titleen}</td>{/if}
                     {#if columns.titleja}<td class="column">{chart.titleja}</td>{/if}
@@ -410,12 +416,13 @@
                         <td class="column">{chart.ura == -1 ? "" : chart.ura}</td>
                     {/if}
                     {#if columns.bpm}<td class="column">{chart.bpm}</td>{/if}
-                    {#if columns.creation_time}<td class="column">{new Date(chart.creation_time * 1000).toLocaleDateString()}</td>{/if}
-                    {#if columns.modification_time}<td class="column">{new Date(chart.modification_time * 1000).toLocaleDateString()}</td>{/if}
+                    {#if columns.creation_time}<td class="column">{dateFormatter.format(new Date(chart.creation_time * 1000))}</td>{/if}
+                    {#if columns.modification_time}<td class="column">{dateFormatter.format(new Date(chart.modification_time * 1000))}</td>{/if}
                 </tr>
             {/each}
             </tbody>
         </table>
+        <div style="width:100%;  text-align: center; border-top: 1px solid white;">END</div>
         <div bind:this={scrollTrigger}></div>
 
     {:else}

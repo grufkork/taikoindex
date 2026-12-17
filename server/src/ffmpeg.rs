@@ -3,7 +3,7 @@ use tokio::{fs::{self, File}, io::AsyncWriteExt, process::Command};
 use crate::{print_stdout_stderr, WAVE_PREVIEW_DIR};
 
 
-const MAX_AUDIO_SIZE: u64 = 20 * 1024 * 1024;
+const MAX_AUDIO_SIZE: u64 = 50 * 1024 * 1024;
 
 pub async fn download_audio(url: &str, path: &str) -> Result<(), String>{
     let client = reqwest::Client::builder()

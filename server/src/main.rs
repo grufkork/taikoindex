@@ -53,7 +53,8 @@ async fn main() {
     let previews = ServeDir::new(WAVE_PREVIEW_DIR);
 
     let router = Router::new()
-        .route("/get_charts", get(server::get_entries))
+        .route("/get_charts", get(server::get_entries)
+            .layer(tower_http::compression::CompressionLayer::new()))
         .nest_service("/preview", previews)
         .fallback_service(static_files)
         .with_state(app_state);
