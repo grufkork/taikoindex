@@ -44,7 +44,7 @@ pub async fn worker_thread(app: Arc<AppState>){
     }
 
     wrapper.write().await;
-    let mut modified = true;
+    // let mut modified = true;
 
 
     loop{
@@ -61,10 +61,10 @@ pub async fn worker_thread(app: Arc<AppState>){
             repo.process_waves().await;
         }
 
-        if modified {
-            wrapper.write().await;
-            modified = false;
-        }
+        // if modified {
+        wrapper.write().await;
+            // modified = false;
+        // }
         println!("--- Ready! ---");
         thread::sleep(Duration::from_mins(117));
     }
